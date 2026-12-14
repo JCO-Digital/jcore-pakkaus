@@ -185,6 +185,23 @@ require $plugin_dir . 'class-conflicts.php';
 require $plugin_dir . 'class-uploads.php';
 eval( 'namespace Jcore\\Pakkaus\\Rest; final class Callback_Controller { public static function url() { return "https://example.test/wp-json/jcore-pakkaus/v1/callback"; } }' );
 
+// Enough of the REST API and the library queries to run the real list controller.
+class WP_REST_Controller {}
+class WP_REST_Server { const READABLE = 'GET'; const CREATABLE = 'POST'; }
+function rest_ensure_response( $value ) { return $value; }
+eval( 'namespace Jcore\\Pakkaus; final class Library {
+	public static function done_ids( $type, $after, $limit ) {
+		$ids = array_filter( array_keys( $GLOBALS["meta"] ), static function ( $id ) use ( $after ) {
+			return $id > $after && in_array( $GLOBALS["meta"][ $id ]["_jcore_pakkaus_status"], array( "optimized", "skipped" ), true );
+		} );
+		sort( $ids );
+		return array_slice( $ids, 0, $limit );
+	}
+}' );
+require $plugin_dir . 'rest/class-controller.php';
+require $plugin_dir . 'rest/class-library-controller.php';
+require $plugin_dir . 'rest/class-videos-controller.php';
+
 const PNG_HEAD = "\x89PNG\r\n\x1a\n";
 function webp_bytes( $payload ) { return 'RIFF' . pack( 'V', 4 + strlen( $payload ) ) . 'WEBP' . $payload; }
 
@@ -356,6 +373,34 @@ $tests = array(
 		$GLOBALS['scheduled']['jcore_pakkaus_poll'] = 1;
 		Processor::poll_soon();
 		check( 1 === $GLOBALS['scheduled']['jcore_pakkaus_poll'], 'A due poll was pushed back' );
+	},
+	're-optimize all goes through each file once even when files finish during the run' => static function () {
+		for ( $id = 10; $id < 1210; $id++ ) {
+			$GLOBALS['meta'][ $id ] = array( '_jcore_pakkaus_status' => 0 === $id % 7 ? 'skipped' : 'optimized', '_jcore_pakkaus_updated' => 1 );
+		}
+		$controller = new Jcore\Pakkaus\Rest\Videos_Controller();
+		$after      = 0;
+		$seen       = array();
+		$calls      = 0;
+		do {
+			$result = $controller->reoptimize_all( array( 'after' => $after ) );
+			check( ++$calls <= 3, 'Re-optimize all does not end' );
+			foreach ( array_keys( $GLOBALS['meta'] ) as $id ) {
+				if ( 'pending' === Processor::status( $id ) ) {
+					check( ! isset( $seen[ $id ] ), "#{$id} queued twice" );
+					$seen[ $id ] = true;
+					// The poller and the service are quick: the file is done again before the next request.
+					update_post_meta( $id, '_jcore_pakkaus_status', 'optimized' );
+				}
+			}
+			check( $result['after'] > $after || ! $result['more'], 'Cursor did not move' );
+			$after = $result['after'];
+		} while ( $result['more'] );
+		check( 3 === $calls && 1200 === count( $seen ), 'Not every file queued: ' . count( $seen ) . ' in ' . $calls . ' calls' );
+		check( 'job-1' === get_post_meta( 1, '_jcore_pakkaus_job_id', true ) && 'processing' === Processor::status( 1 ), 'Running video disturbed' );
+		check( $GLOBALS['spawned'] && ! $GLOBALS['requested'], 'Poller not started, or the request contacted the service' );
+		$done = $controller->reoptimize_all( array( 'after' => $after ) );
+		check( 0 === $done['queued'] && false === $done['more'] && $after === $done['after'], 'Finished run did not stay finished' );
 	},
 	'unavailable mutex prevents applying job state' => static function () {
 		$GLOBALS['wpdb']->available = false;

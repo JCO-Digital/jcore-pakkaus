@@ -18,7 +18,7 @@ When a JPEG or PNG image is uploaded, the service makes a WebP version of it and
 
 = Features =
 
-* **Automatic optimization** of new uploads, plus per-file, bulk and "optimize all" actions.
+* **Automatic optimization** of new uploads, plus per-file, bulk, "optimize all" and "re-optimize all" actions.
 * **Video and image dashboards** under Settings → JCORE Pakkaus: space saved, progress of running jobs, and every file with its status, sizes and actions.
 * **Side-by-side comparison** of the original and the optimized video or image.
 * **WebP versions** of JPEG and PNG images, served by the browser's `Accept` header, so URLs never change and browsers without WebP support get the original.

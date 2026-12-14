@@ -214,8 +214,10 @@ working. Delete the old plugin afterwards.
   skipped).
 - **Settings → JCORE Pakkaus** has a *Videos* and an *Images* tab: the library at a glance (count,
   optimized share, space saved, running jobs), every attachment with its status, sizes and actions, a
-  side-by-side comparison of original and optimized, and an *Optimize all* button for files uploaded
-  before the plugin was set up. Running jobs update live.
+  side-by-side comparison of original and optimized, an *Optimize all* button for files uploaded
+  before the plugin was set up, and a *Re-optimize all* button that sends every optimized or skipped
+  file again with the current settings (from its current file, not a kept original). Running jobs
+  update live.
 - **Media → Library (list view)** shows an *Optimization* column with a status badge and savings,
   plus *Optimize / Re-optimize / Restore original* row actions and an *Optimize videos and images* bulk
   action.
