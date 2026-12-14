@@ -582,6 +582,80 @@ $tests = array(
 		rmdir( $dir . '/sub' );
 		unlink( $dir . '/payload.png' );
 	},
+	're-optimizing a video starts from its kept original' => static function () {
+		$dir  = $GLOBALS['test_dir'];
+		$kept = str_repeat( 'the real original ', 100 );
+		file_put_contents( $dir . '/video.original.mp4', $kept );
+		$previous = array( 'original_size' => strlen( $kept ), 'optimized_size' => strlen( $GLOBALS['original_bytes'] ) );
+		$GLOBALS['meta'][1] = array(
+			'_jcore_pakkaus_status'  => 'optimized',
+			'_jcore_pakkaus_updated' => 1,
+			'_jcore_pakkaus_backup'  => array( 'file' => 'video.original.mp4', 'attached' => 'video.mp4', 'mime' => 'video/mp4' ),
+			'_jcore_pakkaus_stats'   => $previous,
+		);
+		$GLOBALS['on_get_job'] = static function () { return array( 'code' => 201, 'body' => json_encode( array( 'id' => $GLOBALS['job']['id'] ) ) ); };
+		$GLOBALS['job']['id'] = 'job-2';
+		check( true === Processor::queue( 1 ), 'Re-optimizing not submitted' );
+		check( 'https://example.test/wp-content/uploads/video.original.mp4' === $GLOBALS['bodies']['jobs']['source_url'], 'Not sent from the kept original: ' . $GLOBALS['bodies']['jobs']['source_url'] );
+		check( true === Processor::finalize( 1, $GLOBALS['job'] ), 'Result not installed' );
+		check( $GLOBALS['output_bytes'] === file_get_contents( $dir . '/video.mp4' ) && $kept === file_get_contents( $dir . '/video.original.mp4' ), 'Files not where they belong' );
+		$stats = get_post_meta( 1, '_jcore_pakkaus_stats', true );
+		check( strlen( $kept ) === $stats['original_size'] && strlen( $GLOBALS['output_bytes'] ) === $stats['optimized_size'], 'Savings not against the original: ' . json_encode( $stats ) );
+
+		// The new settings would not save enough on the original: the earlier optimized video stays, as optimized.
+		$GLOBALS['job'] = array( 'id' => 'job-3', 'status' => 'skipped', 'message' => 'keeping the original.' );
+		check( true === Processor::queue( 1 ), 'Second re-optimizing not submitted' );
+		Processor::finalize( 1, $GLOBALS['job'] );
+		check( 'optimized' === Processor::status( 1 ) && $stats === get_post_meta( 1, '_jcore_pakkaus_stats', true ), 'Skipped re-run dropped the earlier result' );
+		check( false !== strpos( get_post_meta( 1, '_jcore_pakkaus_message', true ), 'earlier optimized file' ), 'Skipped re-run not explained' );
+		check( $GLOBALS['output_bytes'] === file_get_contents( $dir . '/video.mp4' ), 'Earlier optimized video touched' );
+
+		// Without a kept original, a skipped run still means the file in place was kept.
+		delete_post_meta( 1, '_jcore_pakkaus_backup' );
+		$GLOBALS['job']['id'] = 'job-4';
+		Processor::queue( 1 );
+		check( 'https://example.test/video.mp4' === $GLOBALS['bodies']['jobs']['source_url'], 'Not sent from the attached file' );
+		Processor::finalize( 1, $GLOBALS['job'] );
+		check( 'skipped' === Processor::status( 1 ), 'Skipped run without a kept original not marked skipped' );
+		unlink( $dir . '/video.original.mp4' );
+	},
+	're-optimizing an image starts from its kept original png' => static function () {
+		$job = image_fixture();
+		$dir = $GLOBALS['test_dir'];
+		$original = file_get_contents( $dir . '/logo.png' );
+		$GLOBALS['settings']['keep_original'] = 1;
+		check( true === Processor::finalize( 5, $job ), 'First install failed' );
+		$GLOBALS['on_get_job'] = static function () { return array( 'code' => 201, 'body' => json_encode( array( 'id' => 'img-2' ) ) ); };
+		$rerun = static function ( $variants ) {
+			check( true === Processor::queue( 5 ), 'Re-optimizing not submitted' );
+			$size = static function ( $key ) { return array( 'size' => strlen( $GLOBALS['image_outputs'][ $key ] ) ); };
+			$full = array();
+			foreach ( $variants as $variant ) {
+				$full[ $variant ] = $size( '0/' . $variant );
+			}
+			return Processor::finalize( 5, array( 'id' => 'img-2', 'status' => 'completed', 'input' => array( 'size' => 1 ), 'output' => array( 'size' => 1, 'files' => array(
+				array( 'name' => 'full', 'variants' => $full ),
+				array( 'name' => 'thumbnail', 'variants' => array( 'webp' => $size( '1/webp' ) ) ),
+			) ) ) );
+		};
+
+		$GLOBALS['image_outputs']['0/optimized'] = PNG_HEAD . 'recompressed original';
+		check( true === $rerun( array( 'optimized', 'webp' ) ), 'Re-run install failed' );
+		$urls = array_column( $GLOBALS['bodies']['images']['files'], 'url' );
+		check( array( 'https://example.test/wp-content/uploads/logo.original.png', 'https://example.test/wp-content/uploads/logo-150x150.png' ) === $urls, 'Not sent from the kept original: ' . json_encode( $urls ) );
+		check( PNG_HEAD . 'recompressed original' === file_get_contents( $dir . '/logo.png' ) && $original === file_get_contents( $dir . '/logo.original.png' ), 'Recompressed original not installed over the earlier PNG' );
+		$stats = get_post_meta( 5, '_jcore_pakkaus_stats', true );
+		check( strlen( $original ) === $stats['files'][0]['original_size'] && 'logo.original.png' === $stats['files'][0]['backup'], 'Kept original not tracked' );
+		check( ! isset( $stats['files'][0]['from_original'] ) && ! isset( $stats['files'][0]['replaced'] ), 'Working fields stored' );
+
+		// The current settings make no smaller PNG of the original (say lossless instead of lossy): the original goes back.
+		check( true === $rerun( array( 'webp' ) ), 'Second re-run install failed' );
+		check( $original === file_get_contents( $dir . '/logo.png' ) && ! file_exists( $dir . '/logo.original.png' ), 'Original not put back in place' );
+		check( webp_bytes( 'full' ) === file_get_contents( $dir . '/logo.png.webp' ), 'WebP version missing' );
+		$stats = get_post_meta( 5, '_jcore_pakkaus_stats', true );
+		check( '' === $stats['files'][0]['backup'] && strlen( $original ) === $stats['files'][0]['size'] && strlen( $original ) === $stats['files'][0]['original_size'], 'Put-back original not recorded: ' . json_encode( $stats['files'][0] ) );
+		check( strlen( $original ) === $GLOBALS['metadata_by_id'][5]['filesize'], 'Metadata file size not updated' );
+	},
 	'stored video backup paths must be videos next to the attachment' => static function () {
 		$dir = $GLOBALS['test_dir'];
 		update_post_meta( 1, '_jcore_pakkaus_status', 'optimized' );

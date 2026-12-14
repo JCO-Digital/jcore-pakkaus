@@ -527,7 +527,7 @@ export default function SettingsTab( {
 						'jcore-pakkaus'
 					) }
 					help={ __(
-						'Lets you restore original videos and PNG files later, at the cost of disk space.',
+						'Lets you restore original videos and PNG files later, and optimizing again starts from them, at the cost of disk space.',
 						'jcore-pakkaus'
 					) }
 					checked={ !! settings.keep_original }

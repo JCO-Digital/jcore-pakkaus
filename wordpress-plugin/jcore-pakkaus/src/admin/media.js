@@ -50,8 +50,8 @@ export const MEDIA = {
 			sprintf(
 				/* translators: %s: number of videos */
 				_n(
-					'Optimize %s video again with the current settings? It is encoded again from its current file, not from a kept original.',
-					'Optimize %s videos again with the current settings? They are encoded again from their current files, not from kept originals.',
+					'Optimize %s video again with the current settings? It starts from the kept original if there is one.',
+					'Optimize %s videos again with the current settings? Each starts from its kept original if there is one.',
 					count,
 					'jcore-pakkaus'
 				),
@@ -112,8 +112,8 @@ export const MEDIA = {
 			sprintf(
 				/* translators: %s: number of images */
 				_n(
-					'Optimize %s image again with the current settings? Its WebP versions are made again from its current files.',
-					'Optimize %s images again with the current settings? Their WebP versions are made again from their current files.',
+					'Optimize %s image again with the current settings? It starts from any kept original PNG files.',
+					'Optimize %s images again with the current settings? Each starts from its kept original PNG files, if there are any.',
 					count,
 					'jcore-pakkaus'
 				),
