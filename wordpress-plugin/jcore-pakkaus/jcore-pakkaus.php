@@ -5,7 +5,6 @@
  * Description:       Optimizes uploaded videos (H.264/H.265 MP4, downscaling, HDR to SDR) with a self-hosted FFmpeg optimizer service.
  * Version:           2.6.2
  * Requires at least: 6.7
- * Tested up to:      7.1
  * Requires PHP:      8.2
  * Author:            J&Co Digital Oy
  * Author URI:        https://jco.fi

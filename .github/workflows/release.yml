@@ -244,7 +244,10 @@ jobs:
         id: metadata
         run: |
           echo "requires_wp=$(grep "Requires at least:" $PLUGIN_SLUG.php | cut -d: -f2 | xargs)" >> $GITHUB_OUTPUT
-          echo "tested_wp=$(grep "Tested up to:" $PLUGIN_SLUG.php | cut -d: -f2 | xargs)" >> $GITHUB_OUTPUT
+          # Plugin Check only allows "Tested up to" in readme.txt; the plugin header is a fallback.
+          tested_wp=$(grep -m1 "^Tested up to:" readme.txt | cut -d: -f2 | xargs)
+          [ -n "$tested_wp" ] || tested_wp=$(grep -m1 "Tested up to:" $PLUGIN_SLUG.php | cut -d: -f2 | xargs)
+          echo "tested_wp=$tested_wp" >> $GITHUB_OUTPUT
           echo "requires_php=$(grep "Requires PHP:" $PLUGIN_SLUG.php | cut -d: -f2 | xargs)" >> $GITHUB_OUTPUT
 
       - name: Create GitHub Release
