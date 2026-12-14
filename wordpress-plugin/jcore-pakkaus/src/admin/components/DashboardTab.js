@@ -3,8 +3,14 @@ import { Button, Notice, SearchControl, Spinner } from '@wordpress/components';
 import { useDispatch } from '@wordpress/data';
 import { store as noticesStore } from '@wordpress/notices';
 import { __, sprintf } from '@wordpress/i18n';
-import { connection, Icon, upload } from '@wordpress/icons';
-import { getItems, optimizeAll, optimizeItem, restoreItem } from '../api';
+import { connection, Icon, update, upload } from '@wordpress/icons';
+import {
+	getItems,
+	optimizeAll,
+	optimizeItem,
+	reoptimizeAll,
+	restoreItem,
+} from '../api';
 import { CONFIG, FILTERS } from '../constants';
 import { cx, errorMessage, formatNumber } from '../utils';
 import CompareModal from './CompareModal';
@@ -39,7 +45,7 @@ function ConnectPrompt( { onOpenSettings } ) {
 	);
 }
 
-function BulkPrompt( { media, count, isBusy, onOptimize } ) {
+function BulkPrompt( { media, count, isBusy, isDisabled, onOptimize } ) {
 	return (
 		<div className="jcore-pakkaus__callout is-subtle">
 			<div className="jcore-pakkaus__callout-text">
@@ -49,7 +55,7 @@ function BulkPrompt( { media, count, isBusy, onOptimize } ) {
 			<Button
 				variant="primary"
 				isBusy={ isBusy }
-				disabled={ isBusy }
+				disabled={ isBusy || isDisabled }
 				accessibleWhenDisabled
 				onClick={ onOptimize }
 			>
@@ -130,7 +136,8 @@ export default function DashboardTab( {
 	const [ error, setError ] = useState( null );
 	const [ isLoading, setIsLoading ] = useState( false );
 	const [ busy, setBusy ] = useState( {} );
-	const [ isBulkBusy, setIsBulkBusy ] = useState( false );
+	// Which bulk run is marking files: `optimize`, `reoptimize` or null.
+	const [ bulk, setBulk ] = useState( null );
 	const [ comparing, setComparing ] = useState( null );
 	const latestRequest = useRef( 0 );
 	const { createSuccessNotice, createErrorNotice } =
@@ -239,15 +246,20 @@ export default function DashboardTab( {
 		load( { quiet: true } );
 	};
 
-	const runOptimizeAll = async () => {
-		setIsBulkBusy( true );
+	// A large library is queued over several requests, so none runs into a timeout.
+	const runBulk = async ( kind ) => {
+		setBulk( kind );
 		try {
-			// A large library is queued over several requests, so none runs into a timeout.
 			let total = 0;
+			let after = 0;
 			let more = true;
 			while ( more ) {
-				const result = await optimizeAll( media.type );
+				const result =
+					kind === 'reoptimize'
+						? await reoptimizeAll( media.type, after )
+						: await optimizeAll( media.type );
 				total += result.queued;
+				after = result.after ?? after;
 				more = result.more;
 				if ( more ) {
 					load( { quiet: true } );
@@ -259,8 +271,15 @@ export default function DashboardTab( {
 		} catch ( caught ) {
 			createErrorNotice( errorMessage( caught ), { type: 'snackbar' } );
 		}
-		setIsBulkBusy( false );
+		setBulk( null );
 		load( { quiet: true } );
+	};
+
+	const runReoptimizeAll = ( count ) => {
+		// eslint-disable-next-line no-alert
+		if ( window.confirm( media.reoptimizeConfirm( count ) ) ) {
+			runBulk( 'reoptimize' );
+		}
 	};
 
 	if ( error && ! data ) {
@@ -284,6 +303,9 @@ export default function DashboardTab( {
 	const isConfigured = service?.configured ?? true;
 	// Another image optimizer is active; images are left alone (the app shows why).
 	const isPaused = !! data.paused;
+	const canOptimize = isConfigured && ! isPaused;
+	// What "re-optimize all" sends again; matches the rows with a Re-optimize button.
+	const doneCount = summary.counts.optimized + summary.counts.skipped;
 
 	return (
 		<div className="jcore-pakkaus__dashboard">
@@ -310,12 +332,13 @@ export default function DashboardTab( {
 				<>
 					<StatCards media={ media } summary={ summary } />
 
-					{ isConfigured && ! isPaused && summary.new > 0 && (
+					{ canOptimize && summary.new > 0 && (
 						<BulkPrompt
 							media={ media }
 							count={ summary.new }
-							isBusy={ isBulkBusy }
-							onOptimize={ runOptimizeAll }
+							isBusy={ bulk === 'optimize' }
+							isDisabled={ !! bulk }
+							onOptimize={ () => runBulk( 'optimize' ) }
 						/>
 					) }
 
@@ -330,14 +353,33 @@ export default function DashboardTab( {
 									setPage( 1 );
 								} }
 							/>
-							<SearchControl
-								__nextHasNoMarginBottom
-								className="jcore-pakkaus__search"
-								label={ media.search }
-								placeholder={ media.search }
-								value={ search }
-								onChange={ setSearch }
-							/>
+							<div className="jcore-pakkaus__toolbar-end">
+								{ canOptimize && doneCount > 0 && (
+									<Button
+										variant="secondary"
+										icon={ update }
+										isBusy={ bulk === 'reoptimize' }
+										disabled={ !! bulk }
+										accessibleWhenDisabled
+										onClick={ () =>
+											runReoptimizeAll( doneCount )
+										}
+									>
+										{ __(
+											'Re-optimize all',
+											'jcore-pakkaus'
+										) }
+									</Button>
+								) }
+								<SearchControl
+									__nextHasNoMarginBottom
+									className="jcore-pakkaus__search"
+									label={ media.search }
+									placeholder={ media.search }
+									value={ search }
+									onChange={ setSearch }
+								/>
+							</div>
 						</div>
 
 						{ error && (
@@ -351,7 +393,7 @@ export default function DashboardTab( {
 							items={ data.items }
 							isLoading={ isLoading }
 							busy={ busy }
-							canOptimize={ isConfigured && ! isPaused }
+							canOptimize={ canOptimize }
 							canRestore={ ! isPaused }
 							onAction={ runAction }
 							onCompare={ setComparing }

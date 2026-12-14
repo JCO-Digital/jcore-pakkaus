@@ -26,6 +26,14 @@ export const restoreItem = ( type, id ) =>
 export const optimizeAll = ( type ) =>
 	apiFetch( { path: `${ BASE }/${ type }/optimize-all`, method: 'POST' } );
 
+// `after` is the cursor the previous call returned; start from 0.
+export const reoptimizeAll = ( type, after = 0 ) =>
+	apiFetch( {
+		path: `${ BASE }/${ type }/reoptimize-all`,
+		method: 'POST',
+		data: { after },
+	} );
+
 export const checkServing = () =>
 	apiFetch( { path: `${ BASE }/images/serving` } );
 

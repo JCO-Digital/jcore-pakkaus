@@ -126,6 +126,29 @@ final class Images {
 	}
 
 	/**
+	 * Where the service fetches each file from: a PNG's kept original if there is one, so optimizing again
+	 * starts from the original rather than from the PNG that was already recompressed. Adds `source`, the
+	 * kept original's path relative to the uploads directory or '', and `source_url`.
+	 *
+	 * @param int                              $id    Attachment ID.
+	 * @param array<int, array<string, mixed>> $files Result of files().
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function with_sources( $id, $files ) {
+		$records = self::records( $id );
+		$uploads = wp_get_upload_dir();
+		foreach ( $files as $index => $file ) {
+			$backup = $records[ $file['file'] ]['backup'] ?? '';
+			$backup = '' !== $backup && is_file( Uploads::path( $backup ) ) ? $backup : '';
+
+			$files[ $index ]['source']     = $backup;
+			$files[ $index ]['source_url'] = '' !== $backup ? $uploads['baseurl'] . '/' . $backup : $file['url'];
+		}
+
+		return $files;
+	}
+
+	/**
 	 * Download an image job's results and put them in place: WebP versions next to the files, smaller PNG
 	 * files over the originals. Everything is downloaded, a few files at a time, before anything is moved,
 	 * so a failed download leaves the files as they were and can be retried.
@@ -191,7 +214,9 @@ final class Images {
 			}
 
 			$record['done'] = true;
-			$records[]      = $record;
+			// Sent from the kept original: if no smaller PNG comes back, the original goes back in place.
+			$record['from_original'] = '' !== $backup && ( $file['source'] ?? '' ) === $backup;
+			$records[]               = $record;
 		}
 
 		$downloads = Client::download_image_outputs(
@@ -228,13 +253,19 @@ final class Images {
 
 		foreach ( $records as $index => $record ) {
 			$path = Uploads::path( $record['file'] );
+			if ( ! empty( $record['from_original'] ) && empty( $record['replaced'] ) ) {
+				// The PNG in place was recompressed with earlier settings that the current ones no longer reach.
+				if ( @rename( Uploads::path( $record['backup'] ), $path ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename -- atomic within the uploads directory.
+					$record['backup'] = '';
+				}
+			}
 			if ( ! empty( $record['done'] ) ) {
 				// Versions an earlier run made that this one didn't would show an older file.
 				foreach ( array_diff( self::FORMATS, array_keys( $record['formats'] ) ) as $format ) {
 					self::delete( self::sidecar( $path, $format ) );
 				}
 			}
-			unset( $record['done'] );
+			unset( $record['done'], $record['from_original'], $record['replaced'] );
 			clearstatcache( true, $path );
 			if ( is_file( $path ) ) {
 				$record['size']  = (int) filesize( $path );
@@ -293,7 +324,8 @@ final class Images {
 		@chmod( $target, $stat['mode'] & 0000666 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- same permissions core gives uploads.
 
 		if ( 'optimized' === $item['variant'] ) {
-			$record['size'] = $item['size'];
+			$record['size']     = $item['size'];
+			$record['replaced'] = true;
 		} else {
 			$record['formats'][ $item['variant'] ] = $item['size'];
 		}

@@ -214,8 +214,14 @@ working. Delete the old plugin afterwards.
   skipped).
 - **Settings → JCORE Pakkaus** has a *Videos* and an *Images* tab: the library at a glance (count,
   optimized share, space saved, running jobs), every attachment with its status, sizes and actions, a
-  side-by-side comparison of original and optimized, and an *Optimize all* button for files uploaded
-  before the plugin was set up. Running jobs update live.
+  side-by-side comparison of original and optimized, an *Optimize all* button for files uploaded
+  before the plugin was set up, and a *Re-optimize all* button that sends every optimized or skipped
+  file again with the current settings. Running jobs update live.
+- Optimizing a file again (*Re-optimize*, *Re-optimize all*, `wp pakkaus optimize --force`) starts
+  from the kept original when *Keep a backup of the original* saved one, so a video isn't encoded
+  from an earlier encode and a PNG isn't recompressed twice. Savings are counted against that
+  original. If the current settings wouldn't save enough on it, a video keeps its earlier optimized
+  file, and a PNG that no longer gets smaller has its original put back.
 - **Media → Library (list view)** shows an *Optimization* column with a status badge and savings,
   plus *Optimize / Re-optimize / Restore original* row actions and an *Optimize videos and images* bulk
   action.

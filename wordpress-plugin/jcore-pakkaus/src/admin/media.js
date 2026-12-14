@@ -46,6 +46,17 @@ export const MEDIA = {
 				),
 				formatNumber( count )
 			),
+		reoptimizeConfirm: ( count ) =>
+			sprintf(
+				/* translators: %s: number of videos */
+				_n(
+					'Optimize %s video again with the current settings? It starts from the kept original if there is one.',
+					'Optimize %s videos again with the current settings? Each starts from its kept original if there is one.',
+					count,
+					'jcore-pakkaus'
+				),
+				formatNumber( count )
+			),
 		queued: ( count ) =>
 			sprintf(
 				/* translators: %s: number of videos */
@@ -92,6 +103,17 @@ export const MEDIA = {
 				_n(
 					'%s image has never been optimized',
 					'%s images have never been optimized',
+					count,
+					'jcore-pakkaus'
+				),
+				formatNumber( count )
+			),
+		reoptimizeConfirm: ( count ) =>
+			sprintf(
+				/* translators: %s: number of images */
+				_n(
+					'Optimize %s image again with the current settings? It starts from any kept original PNG files.',
+					'Optimize %s images again with the current settings? Each starts from its kept original PNG files, if there are any.',
 					count,
 					'jcore-pakkaus'
 				),

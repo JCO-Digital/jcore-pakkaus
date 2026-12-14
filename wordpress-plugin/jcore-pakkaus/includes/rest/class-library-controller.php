@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 abstract class Library_Controller extends Controller {
 
 	/**
-	 * Attachments "optimize all" marks per request at most, and for how many seconds; the app calls again
+	 * Attachments "optimize all" and "re-optimize all" mark per request at most, and for how many seconds; the app calls again
 	 * until it's done, so a large library doesn't run into the request's time limit.
 	 */
 	private const BULK_BATCH   = 500;
@@ -81,6 +81,24 @@ abstract class Library_Controller extends Controller {
 			'/' . $this->rest_base . '/optimize-all',
 			array(
 				$this->route( \WP_REST_Server::CREATABLE, 'optimize_all' ),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/reoptimize-all',
+			array(
+				$this->route(
+					\WP_REST_Server::CREATABLE,
+					'reoptimize_all',
+					array(
+						'after' => array(
+							'type'    => 'integer',
+							'minimum' => 0,
+							'default' => 0,
+						),
+					)
+				),
 			)
 		);
 
@@ -148,9 +166,63 @@ abstract class Library_Controller extends Controller {
 			return Conflicts::error();
 		}
 
-		$ids      = Library::new_ids( $this->type, self::BULK_BATCH );
+		$ids    = Library::new_ids( $this->type, self::BULK_BATCH );
+		$marked = $this->mark( $ids );
+
+		return rest_ensure_response(
+			array(
+				'queued' => $marked['queued'],
+				// Nothing marked means whatever is left can't be, so calling again wouldn't end.
+				'more'   => $marked['queued'] > 0 && ( $marked['stopped'] || count( $ids ) === self::BULK_BATCH ),
+			)
+		);
+	}
+
+	/**
+	 * POST /videos/reoptimize-all, /images/reoptimize-all — marks every attachment
+	 * that is optimized or kept its original for the poller to submit again with
+	 * the current settings. The attachments are taken in ID order; while `more`
+	 * is true, call again with `after` set to the returned `after`.
+	 *
+	 * @param \WP_REST_Request $request The REST request.
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function reoptimize_all( $request ) {
+		if ( ! Settings::is_configured() ) {
+			return $this->not_configured();
+		}
+		if ( 'image' === $this->type && Conflicts::blocks_images() ) {
+			return Conflicts::error();
+		}
+
+		$after  = (int) $request['after'];
+		$ids    = Library::done_ids( $this->type, $after, self::BULK_BATCH );
+		$marked = $this->mark( $ids );
+		$last   = $marked['last'] ? $marked['last'] : $after;
+
+		return rest_ensure_response(
+			array(
+				'queued' => $marked['queued'],
+				'after'  => $last,
+				// The cursor only moves forward, so calling again always ends.
+				'more'   => $last > $after && ( $marked['stopped'] || count( $ids ) === self::BULK_BATCH ),
+			)
+		);
+	}
+
+	/**
+	 * Marks attachments for the poller until they run out or the time is up,
+	 * and starts the first batch if any were marked.
+	 *
+	 * @param int[] $ids Attachment IDs.
+	 *
+	 * @return array{queued: int, last: int, stopped: bool} How many were marked, the last ID gone through, and whether time ran out first.
+	 */
+	private function mark( array $ids ): array {
 		$deadline = microtime( true ) + self::BULK_SECONDS;
 		$queued   = 0;
+		$last     = 0;
 		$stopped  = false;
 		foreach ( $ids as $id ) {
 			if ( microtime( true ) > $deadline ) {
@@ -160,6 +232,7 @@ abstract class Library_Controller extends Controller {
 			if ( Processor::enqueue( $id ) ) {
 				++$queued;
 			}
+			$last = $id;
 		}
 
 		if ( $queued ) {
@@ -167,12 +240,10 @@ abstract class Library_Controller extends Controller {
 			Processor::poll_soon();
 		}
 
-		return rest_ensure_response(
-			array(
-				'queued' => $queued,
-				// Nothing marked means whatever is left can't be, so calling again wouldn't end.
-				'more'   => $queued > 0 && ( $stopped || count( $ids ) === self::BULK_BATCH ),
-			)
+		return array(
+			'queued'  => $queued,
+			'last'    => $last,
+			'stopped' => $stopped,
 		);
 	}
 

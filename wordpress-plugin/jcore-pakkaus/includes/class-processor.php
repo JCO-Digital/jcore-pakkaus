@@ -312,7 +312,7 @@ final class Processor {
 		$files  = array();
 
 		if ( Images::is_image( $id ) ) {
-			$files = Images::files( (int) $id );
+			$files = Images::with_sources( (int) $id, Images::files( (int) $id ) );
 			if ( ! $files ) {
 				$error = new \WP_Error( 'jcore_pakkaus_no_files', __( 'The image has no JPEG or PNG files to optimize.', 'jcore-pakkaus' ) );
 				self::set_state( $id, 'failed', array( 'message' => $error->get_error_message() ) );
@@ -324,7 +324,7 @@ final class Processor {
 						static function ( $file ) {
 							return array(
 								'name' => $file['name'],
-								'url'  => $file['url'],
+								'url'  => $file['source_url'],
 							);
 						},
 						$files
@@ -345,9 +345,11 @@ final class Processor {
 
 			$job = Client::create_image_job( $payload );
 		} else {
+			// Optimizing again starts from the kept original, so no quality is lost to encoding an encode.
+			$source  = self::backup_url( $id );
 			$payload = array_merge(
 				array(
-					'source_url' => wp_get_attachment_url( $id ),
+					'source_url' => '' !== $source ? $source : wp_get_attachment_url( $id ),
 					'options'    => Settings::job_options(),
 				),
 				$common
@@ -551,6 +553,21 @@ final class Processor {
 				break;
 
 			case 'skipped':
+				$previous = get_post_meta( $id, self::META_STATS, true );
+				if ( ! Images::is_image( $id ) && self::backup_path( $id ) && is_array( $previous ) && ! empty( $previous['original_size'] ) ) {
+					// The service started from the kept original, and the new settings wouldn't save enough on it.
+					// The file in place is still the earlier optimized one, so it stays that, with its stats.
+					self::set_state(
+						$id,
+						'optimized',
+						array(
+							'progress' => 100,
+							'message'  => __( 'Optimizing the original again with the current settings would not save enough, so the earlier optimized file is kept.', 'jcore-pakkaus' ),
+						)
+					);
+					self::forget_job( $id );
+					break;
+				}
 				self::save_stats( $id, $job, null );
 				self::set_state(
 					$id,
@@ -731,10 +748,12 @@ final class Processor {
 			return new \WP_Error( 'jcore_pakkaus_missing_file', __( 'The original file no longer exists.', 'jcore-pakkaus' ) );
 		}
 
-		$dir           = dirname( $current );
-		$info          = pathinfo( $current );
-		$extension     = isset( $info['extension'] ) ? $info['extension'] : '';
-		$original_size = filesize( $current );
+		$dir       = dirname( $current );
+		$info      = pathinfo( $current );
+		$extension = isset( $info['extension'] ) ? $info['extension'] : '';
+		$backup    = self::backup_path( $id );
+		// The job started from the kept original, if there is one; the savings are against it.
+		$original_size = filesize( $backup ? $backup : $current );
 		$old_mime      = get_post_mime_type( $id );
 		$old_url       = wp_get_attachment_url( $id );
 		$tmp           = $dir . '/.jcore-pakkaus-' . $id . '-' . wp_generate_password( 8, false ) . '.part';
@@ -756,7 +775,6 @@ final class Processor {
 		$target    = $same_path ? $current : $dir . '/' . wp_unique_filename( $dir, $info['filename'] . '.mp4' );
 
 		// Keep the very first original only; re-optimizing doesn't back up an already optimized file.
-		$backup        = self::backup_path( $id );
 		$create_backup = Settings::get( 'keep_original' ) && ! $backup;
 		if ( $create_backup ) {
 			if ( $same_path ) {

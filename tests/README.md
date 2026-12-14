@@ -35,8 +35,11 @@ versions when something rewrites the files, which images and files the WebP test
 never read, moved or deleted, and that a busy service (HTTP 429) leaves files waiting without
 using up their attempts. It also checks that results wait for one of the few download slots,
 so a bulk run can't tie up every PHP worker, that an image's results download six at a time,
-and that "optimize all" starts the poller
-without running it in its own request. It creates and cleans up its own temporary files; it does not
+that "optimize all" starts the poller
+without running it in its own request, and that "re-optimize all" queues every file exactly once over
+several requests, even when files finish again while the run is still going. Re-optimizing sends
+the kept original of a video or PNG, counts savings against it, keeps the earlier optimized video when
+the new settings would not save enough, and puts the original PNG back when no smaller PNG comes back. It creates and cleans up its own temporary files; it does not
 access a live WordPress site.
 
 From `wordpress-plugin/jcore-pakkaus`, run `pnpm install --frozen-lockfile`,

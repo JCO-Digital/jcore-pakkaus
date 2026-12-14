@@ -30,7 +30,8 @@ final class Library {
 	 * Counts per filter and the total size before and after optimization.
 	 *
 	 * `new` counts the attachments never sent to the optimizer, which "optimize all"
-	 * picks up; restored ones count as unoptimized but are left alone. For images,
+	 * picks up; restored ones count as unoptimized but are left alone. "Re-optimize
+	 * all" takes the `optimized` and `skipped` ones. For images,
 	 * the optimized size is what browsers that take WebP download.
 	 *
 	 * @param string $type `video` or `image`.
@@ -172,6 +173,44 @@ final class Library {
 				)
 			)
 		);
+	}
+
+	/**
+	 * IDs of the attachments that are already optimized or kept their original,
+	 * which "re-optimize all" sends again, in ID order from after a given ID.
+	 *
+	 * Going by ID rather than by status keeps a run from starting over on files
+	 * that finished again while it was still marking the rest.
+	 *
+	 * @param string $type  `video` or `image`.
+	 * @param int    $after Only IDs above this one.
+	 * @param int    $limit Max results.
+	 *
+	 * @return int[]
+	 */
+	public static function done_ids( string $type, int $after, int $limit ): array {
+		global $wpdb;
+
+		$mime_sql = self::mime_sql( $type );
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $mime_sql is built from constants.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT p.ID
+				FROM {$wpdb->posts} p
+				INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s
+				WHERE p.post_type = 'attachment' AND {$mime_sql}
+					AND m.meta_value IN ('optimized', 'skipped') AND p.ID > %d
+				ORDER BY p.ID ASC
+				LIMIT %d",
+				Processor::META_STATUS,
+				$after,
+				$limit
+			)
+		);
+		// phpcs:enable
+
+		return array_map( 'intval', (array) $ids );
 	}
 
 	/**
