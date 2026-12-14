@@ -4,7 +4,7 @@ Tags: video, image, webp, compression, optimization
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 2.6.3
+Stable tag: 2.7.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -89,7 +89,12 @@ The settings and the job state are removed. Optimized files, WebP versions, back
 
 == Changelog ==
 
-= 2.6.3 (2026-12-14) =
+= 2.7.0 (2026-12-14) =
+
+* Feature: plugin - re-optimize all videos or images at once
+* Fix: plugin - optimize again from the kept original
+
+= v2.6.3 (2026-12-14) =
 
 * Maintenance: deps - update the service's OpenTelemetry to 1.45.2
 * Maintenance: plugin - mark as tested up to WordPress 7.2
